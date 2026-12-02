@@ -16,6 +16,6 @@ Complete these before marking the PR as `ready to review`:
 
 <!-- [Place an '[x]' (no spaces) in all applicable fields.] -->
 
-- [ ] [DCO](https://github.com/prometheus-community/helm-charts/blob/main/CONTRIBUTING.md#sign-off-your-work) signed
+- [ ] [DCO](https://github.com/jkroepke/access-log-exporter/blob/main/CONTRIBUTING.md#sign-off-your-work) signed
 - [ ] The PR title has a summary of the changes
 - [ ] The PR body has a summary to reflect any significant (and particularly user-facing) changes introduced by this PR
