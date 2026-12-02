@@ -197,9 +197,6 @@ Performance targets:
 
 ## Development Workflow
 
-1. **Code formatting**: Run `make fmt` to format Go code
-2. **Linting**: Run `make lint` to check code quality
-3. **Testing**: Run `make test` to execute test suite
-4. **Benchmarking**: Use `go test -bench=.` to measure performance
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and the checks to run before committing. Use `go test -bench=.` to measure performance.
 
 The application is designed for high-throughput log processing environments where performance and memory efficiency are critical requirements.
