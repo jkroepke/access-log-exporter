@@ -67,7 +67,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           # renovate: github=goreleaser/goreleaser
-          version: v2.20.3
+          version: v2.20.4
           args: release --snapshot
         env:
           GITHUB_TOKEN: ""
@@ -162,7 +162,7 @@ jobs:
           persist-credentials: 'false'
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
 
       # Creates the next tag from the conventional commits since the last one
       # (.releaserc.json).
@@ -251,7 +251,7 @@ jobs:
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           # renovate: github=goreleaser/goreleaser
-          version: v2.20.3
+          version: v2.20.4
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
