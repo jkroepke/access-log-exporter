@@ -216,6 +216,7 @@ jobs:
 
   publish:
     name: Publish package
+    environment: Publish
     if: >-
       github.repository_owner == 'jkroepke'
       && github.ref_type == 'tag'
