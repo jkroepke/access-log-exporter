@@ -23,7 +23,7 @@ jobs:
           persist-credentials: 'false'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' && github.actor != 'mend[bot]' }}"
 
@@ -32,8 +32,6 @@ jobs:
       - run: go test ./... -timeout 20s -run='^$' -bench=. -benchmem -count 3
 
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   goreleaser:
     runs-on: ubuntu-26.04
@@ -46,19 +44,22 @@ jobs:
           persist-credentials: 'false'
           fetch-depth: 0
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # Shows what semrel would do. It runs before setup-go, because the action
+      # installs its own version of Go.
+      - name: semrel release --dry-run
+        uses: SemRels/semrel@b7b407d697afdfe21b323d445c61456d88d0dd88 # v0.32.1
         with:
+          dry-run: 'true'
+        env:
+          # semrel skips pull requests, unless this variable names the branch.
+          CI_COMMIT_BRANCH: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' && github.actor != 'mend[bot]' }}"
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-
-      - name: Write gpg sign key
-        if: env.GPG_KEY != null
-        run: echo "$GPG_KEY" > "$GPG_KEY_PATH"
-        env:
-          GPG_KEY_PATH: "${{ secrets.GPG_KEY_PATH }}"
-          GPG_KEY: ${{ secrets.GPG_KEY }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -88,7 +89,7 @@ jobs:
           persist-credentials: 'false'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' && github.actor != 'mend[bot]' }}"
 
@@ -119,7 +120,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MULTI_STATUS: false
           LINTER_RULES_PATH: .
-          GITHUB_ACTIONS_ZIZMOR_CONFIG_FILE: ./.github/zizmor.yml
           ENABLE_GITHUB_ACTIONS_STEP_SUMMARY: true
           ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
           SAVE_SUPER_LINTER_SUMMARY: true
@@ -141,51 +141,82 @@ jobs:
           VALIDATE_XML: true
           VALIDATE_YAML: true
 
-  release:
-    if: github.repository_owner == 'jkroepke' && github.ref_name == 'main'
-    name: Release
-    runs-on: ubuntu-26.04
-    concurrency: create-tag
+  # The merge rules can require only this job of the workflow. It is skipped, which
+  # counts as passed, unless one of the others fails or is cancelled.
+  fail:
+    name: fail
+    if: ${{ cancelled() || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure') }}
+    needs:
+      - build
+      - goreleaser
+      - lint
+      - super-lint
+    runs-on: ubuntu-slim
+    permissions: {}
+    steps:
+      - name: verify checks passed
+        run: |
+          echo "Some checks have failed!"
+          exit 1
+
+  # Tags the next version if main has unreleased feat or fix commits. The CI run
+  # on the tag publishes the release.
+  semrel:
+    name: semrel
+    if: github.repository_owner == 'jkroepke' && github.ref == 'refs/heads/main'
     needs:
       - build
       - lint
       - goreleaser
       - super-lint
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: semrel
+      cancel-in-progress: false
     permissions:
-      actions: write
-      contents: write
+      actions: write # start CI on the new tag
+      contents: write # push the tag
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: 'true' # semrel pushes with git
           fetch-depth: 0
-          persist-credentials: 'false'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # CI runs can finish out of order. An older commit can't see the tag of a
+      # newer one, so only the run on the latest commit creates a release.
+      - name: Check for newer commits
+        id: main
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$latest" == "$GITHUB_SHA" ]]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "main is at $latest, the CI run on that commit creates the release"
+          fi
 
-      # Creates the next tag from the conventional commits since the last one
-      # (.releaserc.json).
-      - name: Release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx -y semantic-release
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # A tag created with GITHUB_TOKEN does not trigger the tag push run of CI,
-      # but a workflow_dispatch does. Dispatch CI on the new tag, so it runs
-      # exactly once without a GitHub App token (same as tag.yaml). The tag run
-      # publishes the release.
-      - name: Dispatch CI on the new tag
+      - name: Tag the next version
+        id: semrel
+        if: steps.main.outputs.latest == 'true'
+        uses: SemRels/semrel@b7b407d697afdfe21b323d445c61456d88d0dd88 # v0.32.1
+
+      # A tag pushed with GITHUB_TOKEN does not trigger the tag push run of CI,
+      # but a workflow_dispatch does.
+      - name: Start CI on the new tag
+        if: steps.semrel.outputs.released == 'true'
+        run: gh workflow run ci.yaml --ref "$TAG"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          for tag in $(git tag --points-at HEAD --list 'v*'); do
-            gh workflow run ci.yaml --ref "$tag"
-          done
+          TAG: ${{ steps.semrel.outputs.version }}
 
   publish:
     name: Publish package
+    environment: Publish
     if: >-
       github.repository_owner == 'jkroepke'
       && github.ref_type == 'tag'
@@ -196,6 +227,9 @@ jobs:
       - goreleaser
       - super-lint
     runs-on: ubuntu-26.04
+    # This job builds the release artifacts, so it can't read any cache that other
+    # jobs and workflow runs write.
+    cache-mode: none
     permissions:
       contents: write
       id-token: write
@@ -210,7 +244,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: true
+          cache: false
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
@@ -241,7 +275,7 @@ jobs:
           GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
           GPG_KEY: ${{ secrets.GPG_KEY }}
           GPG_PASSPHRASE: ${{ secrets.NFPM_PASSPHRASE }}
-          GPG_KEY_PATH: "${{ secrets.GPG_KEY_PATH }}"
+          GPG_KEY_PATH: ${{ runner.temp }}/gpg.key
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -257,7 +291,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           NFPM_ACCESS-LOG-EXPORTER_PASSPHRASE: ${{ secrets.NFPM_PASSPHRASE }}
-          GPG_KEY_PATH: ${{ secrets.GPG_KEY_PATH }}
+          GPG_KEY_PATH: ${{ runner.temp }}/gpg.key
 
       - name: Release APT repository
         run: |

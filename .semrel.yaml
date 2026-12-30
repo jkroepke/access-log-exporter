@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://registry.semrel.io/schemas/core/v1.json
+#
+# semrel calculates the next version from the commits on main and tags it right
+# away. CI then builds and publishes the release with GoReleaser. See "Releases"
+# in DEVELOPER.md.
+schemaVersion: 1
+branches:
+  - name: main
+tagPrefix: v
+rules:
+  - type: feat
+    bump: minor
+  - type: fix
+    bump: patch
+# The release notes come from GitHub, so semrel only creates the tag.
+commit_changelog: false
+# Never start a second release for a tag that is already published.
+tag_exists_strategy: error
