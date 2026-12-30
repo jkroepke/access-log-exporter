@@ -89,3 +89,7 @@ Test*.te*
 *.gpg
 venv/
 kodata/
+
+# semrel plugins and local usage data
+/.semrel/
+/.semrel-analytics.jsonl

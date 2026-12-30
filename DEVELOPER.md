@@ -195,6 +195,17 @@ Performance targets:
 - Sub-microsecond processing time per log line
 - Scales linearly with number of CPU cores
 
+## Releases
+
+[semrel](https://www.semrel.io/) creates releases from the commits on `main`. Its configuration is in `.semrel.yaml`, and the `semrel` job in `.github/workflows/ci.yaml` runs it on every push to `main` after the other jobs passed:
+
+1. semrel calculates the next version and tags the commit. `feat` commits raise the minor version, `fix` commits raise the patch version, and `!` marks a breaking change that raises the major version. Other commits don't cause a release.
+2. The job starts CI on the new tag. GoReleaser builds and publishes the release with the release notes from `.github/release.yml`.
+
+If a tag exists but CI did not start on it, run the CI workflow on that tag by hand. The Create Tag workflow still creates tags by hand, for example for prereleases.
+
+The major version is part of the Go module path. Before merging a breaking change, change the path in `go.mod`, all imports and `.goreleaser.yaml`.
+
 ## Development Workflow
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution rules and the checks to run before committing. Use `go test -bench=.` to measure performance.
