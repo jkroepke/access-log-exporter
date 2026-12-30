@@ -12,6 +12,7 @@ on:
 permissions: {}
 
 jobs:
+  # Skipped on pull requests from forks, because their GITHUB_TOKEN is read-only.
   add-labels:
     runs-on: ubuntu-latest
     if: >-
@@ -22,35 +23,46 @@ jobs:
       !contains(github.event.pull_request.labels.*.name, '📖 docs') &&
       !contains(github.event.pull_request.labels.*.name, 'chore') &&
       !contains(github.event.pull_request.labels.*.name, '🛠️ dependencies')
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        id: app-token
-        with:
-          client-id: 1248576
-          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
-          permission-pull-requests: write
-
       - uses: srvaroa/labeler@bf262763a8a8e191f5847873aecc0f29df84f957 # v1.14.0
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           config_path: '.github/labeler.yml'
           fail_on_error: true
+  # A label added with GITHUB_TOKEN starts no new run, so this job waits for
+  # add-labels and reads the current labels instead of those in the event.
   validate-labels:
     name: check labels missing
+    needs: add-labels
+    if: ${{ !cancelled() }} # add-labels is skipped on forks and labeled pull requests
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     steps:
       - name: check
-        if: >-
-          !contains(github.event.pull_request.labels.*.name, '💥 breaking-change') &&
-          !contains(github.event.pull_request.labels.*.name, '✨ enhancement') &&
-          !contains(github.event.pull_request.labels.*.name, '🐞 bug') &&
-          !contains(github.event.pull_request.labels.*.name, '📖 docs') &&
-          !contains(github.event.pull_request.labels.*.name, 'chore') &&
-          !contains(github.event.pull_request.labels.*.name, '🛠️ dependencies')
-        run: >-
-          echo One of the following labels is missing on this PR:
-          breaking-change enhancement bug docs chore && exit 1
+        run: |
+          labels=$(gh api "repos/$GH_REPO/issues/$PR_NUMBER/labels" --jq '.[].name')
+
+          if ! grep -qxF "$REQUIRED_LABELS" <<< "$labels"; then
+            echo "One of the following labels is missing on this PR:"
+            echo "$REQUIRED_LABELS"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REQUIRED_LABELS: |-
+            💥 breaking-change
+            ✨ enhancement
+            🐞 bug
+            📖 docs
+            chore
+            🛠️ dependencies
   validate-title:
     name: check title prefix
     runs-on: ubuntu-latest
